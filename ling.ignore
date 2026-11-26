@@ -1,0 +1,15 @@
+# runtime litter — regenerated every run, never published
+stats.txt
+stats.tmp
+info.txt
+info.tmp
+audio.txt
+audio.tmp
+app.beat
+mic.cfg
+.claude/
+collector.log
+collector-audio.log
+lingstation.log
+screenshots/
+cache/

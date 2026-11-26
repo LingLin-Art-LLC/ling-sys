@@ -1,0 +1,20 @@
+# local state, caches and build output (kept in step with ling.ignore)
+stats.txt
+stats.tmp
+info.txt
+info.tmp
+audio.txt
+audio.tmp
+app.beat
+mic.cfg
+.claude/
+collector.log
+collector-audio.log
+lingstation.log
+screenshots/
+cache/
+dist/
+.ling-build/
+*.log
+settings.txt
+projects/
