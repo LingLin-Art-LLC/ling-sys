@@ -9,12 +9,15 @@
 # Tabs: 1 OVERVIEW · 2 CPU · 3 GPU · 4 MEM · 5 DISK · 6 NET ·
 #   7 BOARD · 8 PROC · 9 AUDIO   (keys or click; TAB cycles)
 # Run from this folder:  ling run main.ling
+# A narrow portrait window or a phone gets the layout in mobile.ling
+# (preview: ling run --interp main.ling --phone --size 680x1474).
 # ============================================================
 
 use "lds.ling"
 use "stats.ling"
 use "stats-lingos.ling"
 use "sound.ling"
+use "mobile.ling"
 
 # ---------- small helpers ----------
 fn clampf(x, lo, hi) {
@@ -1667,7 +1670,17 @@ bind start = do {
             bind wh = eh
         }
     }
-    open_window(ww, wh, "LINGSYS", 1)
+    # a phone scales this portrait design to its screen; --size fixes the canvas
+    bind size = str_split(m_arg("--size"), "x")
+    if m_phone_init() > 0.5 {
+        bind ww = 680.0
+        bind wh = 1474.0
+    }
+    if len(size) == 2 {
+        open_window(to_number(list_get(size, 0)), to_number(list_get(size, 1)), "LINGSYS", 0)
+    } else {
+        open_window(ww, wh, "LINGSYS", 1)
+    }
     set_fps(30)
     set_antialias(1)
     set_font_antialias(1)
@@ -1681,6 +1694,7 @@ bind start = do {
     if fe < 0.0 { bind fe = font_load("C:/Windows/Fonts/arial.ttf", 400.0) }
     if fe < 0.0 { bind fe = font_load("C:/Windows/Fonts/segoeui.ttf", 400.0) }
     # Linux, then macOS (a font that is not there just returns -1)
+    if fe < 0.0 { bind fe = font_load("/system/fonts/DroidSansMono.ttf", 400.0) }
     if fe < 0.0 { bind fe = font_load("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 400.0) }
     if fe < 0.0 { bind fe = font_load("/usr/share/fonts/TTF/DejaVuSansMono.ttf", 400.0) }
     if fe < 0.0 { bind fe = font_load("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf", 400.0) }
@@ -1762,6 +1776,10 @@ bind start = do {
         st_set("t_now", t)
         bind aa = clampf(t * 0.7, 0.0, 1.0)
 
+        if m_narrow(wdt, hgt) == 1 {
+            # phone / portrait: mobile.ling
+            m_frame(wdt, hgt, t, dt, aa)
+        } else {
         framebox(ux(10.0), ux(10.0), wdt - ux(20.0), hgt - ux(20.0), "", "ink", 0.8 * aa)
         draw_titleplate(ux(30.0), ux(26.0), aa)
 
@@ -1794,12 +1812,6 @@ bind start = do {
 
         draw_panel(wdt, mx, my, clicked, aa)
 
-        # tell the audio collector when the MIC switch changes
-        if st_get("p_mic", 1.0) != st_get("mic_sent", 1.0) {
-            st_set("mic_sent", st_get("p_mic", 1.0))
-            write_file("mic.cfg", num_str(st_get("p_mic", 1.0)))
-        }
-
         bind fps =sm("fps", 1.0 / clampf(dt, 0.001, 1.0), dt, 2.0)
         bind hint = " FPS . 1-9 TABS . F12 SHOT . ESC QUIT"
         if st_get("tab", 0.0) == 1.0 { bind hint = " FPS . LEFT RIGHT PICK A CORE . A ALL . 1-9 TABS . ESC QUIT" }
@@ -1807,6 +1819,13 @@ bind start = do {
             if gpu_count() > 1.0 { bind hint = " FPS . LEFT RIGHT PICK A GPU . 1-9 TABS . ESC QUIT" }
         }
         stextr(fmtint(fps) + hint, wdt - ux(36.0), hgt - ux(30.0) - tsize(11.0), 11.0, "ink", 0.6 * aa)
+        }
+        }
+
+        # tell the audio collector when the MIC switch changes
+        if st_get("p_mic", 1.0) != st_get("mic_sent", 1.0) {
+            st_set("mic_sent", st_get("p_mic", 1.0))
+            write_file("mic.cfg", num_str(st_get("p_mic", 1.0)))
         }
 
         snd_update(t, dt)

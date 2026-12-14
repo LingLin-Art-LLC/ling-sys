@@ -13,3 +13,23 @@ collector-audio.log
 lingstation.log
 screenshots/
 cache/
+# --- not for publishing (release sweep 2026-12) ---
+.ling-build/
+.ling-build*.log
+target/
+dist/
+dist.*/
+builds/
+__pycache__/
+ling_modules/
+*.log
+*.exe
+*.db
+*.sqlite
+*.sqlite3
+.env
+*.key
+*.pem
+*.log.*
+.relay/
+.autosave/

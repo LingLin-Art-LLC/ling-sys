@@ -1,0 +1,777 @@
+# ============================================================
+# mobile.ling — the phone / narrow portrait layout. The same
+# instruments as the desktop sheet, stacked in one column that
+# drag-scrolls, under a compact header and above an icon tab bar.
+# Used when the window is under 900 wide and taller than wide
+# (or on a phone). Flags: --phone (lay out as on a phone),
+# --size WxH (a fixed canvas, for previews).
+# ============================================================
+
+# ---------- arguments and platform ----------
+fn m_has_arg(name) {
+    bind a = get_args()
+    bind i = 0
+    while i < len(a) {
+        if list_get(a, i) == name { return 1 }
+        bind i = i + 1
+    }
+    return 0
+}
+
+fn m_arg(name) {
+    bind a = get_args()
+    bind i = 0
+    while i + 1 < len(a) {
+        if list_get(a, i) == name { return list_get(a, i + 1) }
+        bind i = i + 1
+    }
+    return ""
+}
+
+fn m_phone_init() {
+    bind p = 0.0
+    bind osn = tm_sys_os()
+    if num_str(osn) != "()" {
+        if osn == "android" { bind p = 1.0 }
+        if osn == "ios" { bind p = 1.0 }
+    }
+    if m_has_arg("--phone") == 1 { bind p = 1.0 }
+    st_set("m_phone", p)
+    return p
+}
+
+fn m_narrow(wdt, hgt) {
+    if wdt >= 900.0 { return 0 }
+    if hgt > wdt { return 1 }
+    if st_get("m_phone", 0.0) > 0.5 { return 1 }
+    return 0
+}
+
+# ---------- frame metrics ----------
+fn m_safe_top() {
+    if st_get("m_phone", 0.0) > 0.5 { return 58.0 }
+    return 0.0
+}
+fn m_safe_bottom() {
+    if st_get("m_phone", 0.0) > 0.5 { return 30.0 }
+    return 0.0
+}
+fn m_head_h() { return m_safe_top() + ux(92.0) }
+fn m_nav_h() { return ux(176.0) + m_safe_bottom() }
+
+# ---------- touch: drag scrolls, a tap (lift without moving) clicks ----------
+# sets in_mx / in_my / in_click for this frame and returns the scroll offset
+fn m_input(dt) {
+    bind key = "mscr_" + num_str(st_get("tab", 0.0))
+    if st_get("m_setup", 0.0) > 0.5 { bind key = "mscr_setup" }
+    bind s = st_get(key, 0.0)
+    bind down = 0.0
+    if mouse_down() { bind down = 1.0 }
+    bind was = st_get("md_prev", 0.0)
+    bind mx = 0.0 - 1.0
+    bind my = 0.0 - 1.0
+    bind clicked = 0.0
+    if down > 0.5 {
+        bind mx = mouse_x()
+        bind my = mouse_y()
+        if was < 0.5 {
+            st_set("t_x0", mx)
+            st_set("t_y0", my)
+            st_set("t_ly", my)
+            st_set("t_moved", 0.0)
+            # a touch that stops a glide is not a tap
+            if abs(st_get("t_vel", 0.0)) > 60.0 { st_set("t_moved", 1.0) }
+            st_set("t_vel", 0.0)
+        } else {
+            if abs(my - st_get("t_y0", my)) > ux(18.0) { st_set("t_moved", 1.0) }
+            if abs(mx - st_get("t_x0", mx)) > ux(18.0) { st_set("t_moved", 1.0) }
+            if st_get("t_moved", 0.0) > 0.5 {
+                bind d = st_get("t_ly", my) - my
+                bind s = s + d
+                st_set("t_vel", d / clampf(dt, 0.008, 0.25))
+            }
+            st_set("t_ly", my)
+        }
+        st_set("t_x", mx)
+        st_set("t_yy", my)
+    } else {
+        if was > 0.5 {
+            if st_get("t_moved", 0.0) < 0.5 {
+                bind mx = st_get("t_x", 0.0 - 1.0)
+                bind my = st_get("t_yy", 0.0 - 1.0)
+                bind clicked = 1.0
+                st_set("t_vel", 0.0)
+            }
+        } else {
+            bind vel = st_get("t_vel", 0.0)
+            if abs(vel) > 20.0 {
+                bind s = s + vel * dt
+                st_set("t_vel", vel * exp(0.0 - dt * 4.0))
+            } else {
+                st_set("t_vel", 0.0)
+            }
+        }
+    }
+    st_set("md_prev", down)
+    bind s = s - mouse_scroll() * ux(60.0)
+    bind maxs = st_get(key + "_max", 0.0)
+    if s > maxs { bind s = maxs }
+    if s < 0.0 { bind s = 0.0 }
+    st_set(key, s)
+    st_set("in_mx", mx)
+    st_set("in_my", my)
+    st_set("in_click", clicked)
+    st_set("m_key_h", 0.0)
+    return s
+}
+
+# ---------- line-work icons, one per page ----------
+fn m_ring(cx, cy, r, key, a) {
+    setcola(pcol(key), a)
+    arcpx(cx, cy, r, 0.0, 6.2831853)
+    arcpx(cx, cy, r - 1.0, 0.0, 6.2831853)
+    return 0
+}
+
+fn m_box(x, y, w, h, c, a) {
+    thick(x, y, x + w, y, c, a)
+    thick(x + w, y, x + w, y + h, c, a)
+    thick(x + w, y + h, x, y + h, c, a)
+    thick(x, y + h, x, y, c, a)
+    return 0
+}
+
+fn m_icon(i, cx, cy, h, key, a) {
+    bind c = pcol(key)
+    if i == 0 {
+        # overview: four panes
+        m_box(cx - h, cy - h, h * 0.8, h * 0.8, c, a)
+        m_box(cx + h * 0.2, cy - h, h * 0.8, h * 0.8, c, a)
+        m_box(cx - h, cy + h * 0.2, h * 0.8, h * 0.8, c, a)
+        m_box(cx + h * 0.2, cy + h * 0.2, h * 0.8, h * 0.8, c, a)
+        return 0
+    }
+    if i == 1 {
+        # CPU: a chip with its pins
+        m_box(cx - h * 0.65, cy - h * 0.65, h * 1.3, h * 1.3, c, a)
+        m_box(cx - h * 0.25, cy - h * 0.25, h * 0.5, h * 0.5, c, a)
+        bind k = 0
+        while k < 3 {
+            bind o = (k - 1) * h * 0.4
+            thick(cx + o, cy - h, cx + o, cy - h * 0.65, c, a)
+            thick(cx + o, cy + h * 0.65, cx + o, cy + h, c, a)
+            thick(cx - h, cy + o, cx - h * 0.65, cy + o, c, a)
+            thick(cx + h * 0.65, cy + o, cx + h, cy + o, c, a)
+            bind k = k + 1
+        }
+        return 0
+    }
+    if i == 2 {
+        # GPU: a card with its fan
+        m_box(cx - h, cy - h * 0.65, h * 2.0, h * 1.25, c, a)
+        m_ring(cx + h * 0.25, cy - h * 0.03, h * 0.4, key, a)
+        thick(cx - h * 0.65, cy - h * 0.25, cx - h * 0.35, cy - h * 0.25, c, a)
+        thick(cx - h * 0.75, cy + h * 0.6, cx - h * 0.75, cy + h, c, a)
+        thick(cx - h * 0.3, cy + h * 0.6, cx - h * 0.3, cy + h, c, a)
+        return 0
+    }
+    if i == 3 {
+        # memory: a module
+        m_box(cx - h, cy - h * 0.55, h * 2.0, h * 0.95, c, a)
+        bind k = 0
+        while k < 3 {
+            m_box(cx - h * 0.75 + k * h * 0.58, cy - h * 0.3, h * 0.34, h * 0.45, c, a)
+            bind k = k + 1
+        }
+        bind k = 0
+        while k < 6 {
+            thick(cx - h * 0.8 + k * h * 0.32, cy + h * 0.4, cx - h * 0.8 + k * h * 0.32, cy + h * 0.75, c, a)
+            bind k = k + 1
+        }
+        return 0
+    }
+    if i == 4 {
+        # disk: platter and arm
+        m_ring(cx, cy, h, key, a)
+        m_ring(cx, cy, h * 0.28, key, a)
+        thick(cx + h * 0.95, cy + h * 0.95, cx + h * 0.3, cy + h * 0.25, c, a)
+        return 0
+    }
+    if i == 5 {
+        # network: a globe
+        m_ring(cx, cy, h, key, a)
+        thick(cx - h, cy, cx + h, cy, c, a)
+        thick(cx, cy - h, cx, cy + h, c, a)
+        thick(cx, cy - h, cx - h * 0.5, cy, c, a)
+        thick(cx - h * 0.5, cy, cx, cy + h, c, a)
+        thick(cx, cy - h, cx + h * 0.5, cy, c, a)
+        thick(cx + h * 0.5, cy, cx, cy + h, c, a)
+        return 0
+    }
+    if i == 6 {
+        # board: traces and pads
+        m_box(cx - h, cy - h, h * 2.0, h * 2.0, c, a)
+        thick(cx - h * 0.5, cy - h * 0.5, cx + h * 0.15, cy - h * 0.5, c, a)
+        thick(cx + h * 0.15, cy - h * 0.5, cx + h * 0.15, cy + h * 0.45, c, a)
+        thick(cx - h * 0.5, cy + h * 0.45, cx - h * 0.5, cy, c, a)
+        m_ring(cx - h * 0.55, cy - h * 0.5, h * 0.18, key, a)
+        m_ring(cx + h * 0.45, cy + h * 0.45, h * 0.24, key, a)
+        return 0
+    }
+    if i == 7 {
+        # processes: a list
+        bind k = 0
+        while k < 3 {
+            bind yy = cy + (k - 1) * h * 0.7
+            m_box(cx - h, yy - h * 0.14, h * 0.28, h * 0.28, c, a)
+            thick(cx - h * 0.45, yy, cx + h, yy, c, a)
+            bind k = k + 1
+        }
+        return 0
+    }
+    if i == 8 {
+        # audio: a speaker
+        thick(cx - h, cy - h * 0.35, cx - h * 0.5, cy - h * 0.35, c, a)
+        thick(cx - h * 0.5, cy - h * 0.35, cx, cy - h * 0.85, c, a)
+        thick(cx, cy - h * 0.85, cx, cy + h * 0.85, c, a)
+        thick(cx, cy + h * 0.85, cx - h * 0.5, cy + h * 0.35, c, a)
+        thick(cx - h * 0.5, cy + h * 0.35, cx - h, cy + h * 0.35, c, a)
+        thick(cx - h, cy + h * 0.35, cx - h, cy - h * 0.35, c, a)
+        setcola(c, a)
+        arcpx(cx, cy, h * 0.5, 0.0 - 0.8, 0.8)
+        arcpx(cx, cy, h * 0.95, 0.0 - 0.8, 0.8)
+        return 0
+    }
+    # setup: three sliders
+    bind k = 0
+    while k < 3 {
+        bind yy = cy + (k - 1) * h * 0.7
+        bind kx = cx - h * 0.45
+        if k == 1 { bind kx = cx + h * 0.4 }
+        if k == 2 { bind kx = cx - h * 0.05 }
+        thick(cx - h, yy, cx + h, yy, c, a)
+        m_box(kx - h * 0.14, yy - h * 0.22, h * 0.28, h * 0.44, c, a)
+        bind k = k + 1
+    }
+    return 0
+}
+
+# ---------- header and tab bar ----------
+fn m_header(wdt, aa) {
+    bind top = m_safe_top()
+    px_rect(0.0, 0.0, wdt, snapx(m_head_h()), 0.0, 1.0)
+    word("LINGSYS", ux(22.0), top + ux(16.0), 21.0, "mod", aa)
+    stextr("UP " + fmtup(st_get("s_uptime", 0.0)), wdt - ux(22.0), top + ux(22.0), 11.0, "ink", 0.85 * aa)
+    bind host = sanitize(st_get("i_host", "HOST"), 12)
+    bind cpun = sanitize(last_tokens(st_get("i_cpu_name", "CPU"), 1), 10)
+    bind gpun = sanitize(last_tokens(gpu_field(gpu_sel(), 0), 2), 10)
+    if len(gpun) < 1 { bind gpun = "GPU" }
+    stext(host + " . " + cpun + " . " + gpun + " . " + fmtint(core_count()) + " THREADS", ux(22.0), top + ux(56.0), 10.0, "ink", 0.75 * aa)
+    px_line(0.0, m_head_h() - 2.0, wdt, m_head_h() - 2.0, pcol("ink"), 0.8 * aa)
+    return 0
+}
+
+fn m_navbar(wdt, hgt, mx, my, clicked, aa) {
+    bind nh = m_nav_h()
+    bind y0 = snapx(hgt - nh)
+    px_rect(0.0, y0, wdt, nh, 0.0, 1.0)
+    px_line(0.0, y0, wdt, y0, pcol("ink"), 0.8 * aa)
+    bind cw = wdt / 5.0
+    bind ch = ux(88.0)
+    bind i = 0
+    while i < 10 {
+        bind x = (i % 5) * cw
+        bind y = y0 + floor(i / 5) * ch
+        bind name = "SETUP"
+        bind key = "ctl"
+        bind sel = 0
+        if i < 9 {
+            bind name = tab_name(i)
+            bind key = tab_hue(i)
+            if st_get("m_setup", 0.0) < 0.5 {
+                if st_get("tab", 0.0) == i { bind sel = 1 }
+            }
+        } else {
+            if st_get("m_setup", 0.0) > 0.5 { bind sel = 1 }
+        }
+        bind ik = key
+        bind al = aa
+        if sel == 1 {
+            outline_k(x + ux(4.0), y + ux(4.0), cw - ux(8.0), ch - ux(8.0), strokes() * 2.0, pcol(key), aa)
+            px_hatch(snapx(x + ux(6.0)), snapx(y + ux(6.0)), snapx(cw - ux(12.0)), snapx(ch - ux(12.0)), pcol(key), 45.0, ux(8.0), 0.2 * aa)
+        } else {
+            bind ik = "ink"
+            bind al = 0.85 * aa
+        }
+        m_icon(i, x + cw * 0.5, y + ux(33.0), ux(17.0), ik, al)
+        stextc(name, x + cw * 0.5, y + ux(62.0), 9.0, ik, al)
+        if clicked == 1.0 {
+            if hitrect(mx, my, x, y, cw - 1.0, ch - 1.0) == 1 {
+                if i < 9 {
+                    st_set("tab", i)
+                    st_set("m_setup", 0.0)
+                } else {
+                    st_set("m_setup", 1.0 - st_get("m_setup", 0.0))
+                }
+                ui_sound("click")
+            }
+        }
+        bind i = i + 1
+    }
+    return 0
+}
+
+# ---------- the setup page: large switches and steps ----------
+fn m_toggle(x, y, w, label, key, aa) {
+    bind h = ux(72.0)
+    bind on = st_get(key, 1.0)
+    bind c = pcol("ctl")
+    bind lk = "ctl"
+    if on < 1.0 {
+        bind c = pcol("ink")
+        bind lk = "ink"
+    }
+    px_outline(snapx(x), snapx(y), snapx(w), snapx(h), c, 0.6 * aa)
+    bind b = uxs(36.0)
+    outline_k(x + ux(18.0), y + ux(18.0), b, b, strokes() * 2.0, c, aa)
+    if on >= 1.0 {
+        px_hatch(snapx(x + ux(22.0)), snapx(y + ux(22.0)), b - ux(8.0), b - ux(8.0), c, 45.0, ux(5.0), aa)
+        px_hatch(snapx(x + ux(22.0)), snapx(y + ux(22.0)), b - ux(8.0), b - ux(8.0), c, 315.0, ux(5.0), aa)
+    }
+    stext(label, x + ux(78.0), y + (h - tsize(14.0)) * 0.5, 14.0, lk, aa)
+    if st_get("in_click", 0.0) == 1.0 {
+        if hitrect(st_get("in_mx", 0.0 - 1.0), st_get("in_my", 0.0 - 1.0), x, y, w, h) == 1 {
+            st_set(key, 1.0 - on)
+            ui_sound("toggle")
+        }
+    }
+    return 0
+}
+
+fn m_steps(x, y, label, key, maxv, dflt, aa) {
+    stext(label, x, y, 13.0, "ink", 0.85 * aa)
+    bind cur = st_get(key, dflt)
+    bind by = y + tsize(13.0) + ux(12.0)
+    bind b = ux(84.0)
+    bind i = 0.0
+    while i <= maxv {
+        bind tx = x + i * (b + ux(16.0))
+        bind k = "ink"
+        if i == cur { bind k = "ctl" }
+        outline_k(tx, by, b, b, strokes(), pcol(k), aa)
+        if i == cur { px_hatch(snapx(tx + ux(4.0)), snapx(by + ux(4.0)), b - ux(8.0), b - ux(8.0), pcol(k), 45.0, ux(8.0), 0.3 * aa) }
+        stextc(num_str(i), tx + b * 0.5, by + (b - tsize(18.0)) * 0.5, 18.0, k, aa)
+        if st_get("in_click", 0.0) == 1.0 {
+            if hitrect(st_get("in_mx", 0.0 - 1.0), st_get("in_my", 0.0 - 1.0), tx, by, b, b) == 1 {
+                st_set(key, i)
+                ui_sound("tick")
+            }
+        }
+        bind i = i + 1.0
+    }
+    return by + b + ux(28.0)
+}
+
+fn m_setup_page(wdt, y0, aa) {
+    bind x = ux(30.0)
+    bind w = wdt - ux(60.0)
+    word("CONTROLS", x, y0 + ux(20.0), 17.0, "mod", aa)
+    bind y = y0 + ux(70.0)
+    bind rp = ux(86.0)
+    m_toggle(x, y, w, "SOUND", "p_sound", aa)
+    m_toggle(x, y + rp, w, "PACKETS", "p_packets", aa)
+    m_toggle(x, y + rp * 2.0, w, "SPIN", "p_spin", aa)
+    m_toggle(x, y + rp * 3.0, w, "LABELS", "p_labels", aa)
+    m_toggle(x, y + rp * 4.0, w, "MIC", "p_mic", aa)
+    bind y = y + rp * 5.0 + ux(16.0)
+    bind y = m_steps(x, y, "TXT . TEXT STYLE", "p_txt", 2.0, 1.0, aa)
+    bind y = m_steps(x, y, "SPD . MOTION SPEED", "p_speed", 4.0, 2.0, aa)
+    bind y = m_steps(x, y, "VOL . VOLUME", "p_vol", 4.0, 2.0, aa)
+    return y
+}
+
+# ---------- shared pieces ----------
+# a history mesh across the page; returns the y under its caption
+fn m_hist(y, wdt, name, key, vmax, caption, aa) {
+    draw_histmesh(ux(30.0), y, 48.0, (wdt - ux(60.0)) / 48.0, 70.0, name, key, vmax, "", aa)
+    stext(caption, ux(30.0), y + uxs(70.0) + ux(10.0), 11.0, key, 0.85 * aa)
+    return y + uxs(70.0) + ux(56.0)
+}
+
+fn m_info(y, label, value, key, aa) {
+    infoline(ux(30.0), y, label, value, key, aa)
+    return y + tsize(23.0)
+}
+
+# ---------- the pages: each draws from y0 down and returns its bottom ----------
+fn m_overview(wdt, y0, t, dt, aa) {
+    bind r = ux(225.0)
+    bind cx = wdt * 0.5
+    bind y = y0 + ux(20.0)
+    draw_cpu(cx, y + r, r, 0.0 - 1.0, t, dt, aa)
+    bind y = y + r * 2.0 + ux(60.0)
+    bind sr = ux(145.0)
+    draw_gpu(wdt * 0.27, y + sr, sr, t, dt, aa)
+    draw_net(wdt * 0.73, y + sr, sr, t, dt, aa)
+    bind y = y + sr * 2.0 + ux(96.0)
+    draw_memgrid(ux(40.0), y, 16.0, 7.0, ux(36.0), t, aa)
+    bind y = y + uxs(36.0) * 7.0 + ux(84.0)
+    framebox(ux(24.0), y, wdt - ux(48.0), ux(550.0), "MAINBOARD", "ink", 0.8 * aa)
+    draw_board(cx, y + ux(265.0), ux(205.0), t, dt, aa)
+    bind y = y + ux(590.0)
+    draw_drum(cx, y, ux(290.0), 4.0, 15.0, t, aa)
+    bind y = y + (tsize(15.0) + ux(8.0)) * 4.0 + ux(70.0)
+    draw_disk(ux(30.0), y, wdt - ux(60.0), ux(150.0), t, aa)
+    bind y = y + ux(180.0)
+    draw_legend(ux(30.0), y, aa)
+    return y + ux(40.0)
+}
+
+fn m_cpu(wdt, y0, t, dt, aa) {
+    bind sel = cpu_sel()
+    bind n = core_count()
+    bind r = ux(240.0)
+    bind y = y0 + ux(20.0)
+    draw_cpu(wdt * 0.5, y + r, r, sel, t, dt, aa)
+    bind y = y + r * 2.0 + ux(56.0)
+    word("CORES", ux(30.0), y, 14.0, "ctl", aa)
+    stext("TAP A TILE . ALL FOR THE TOTAL", ux(30.0) + word_w("CORES", 14.0) + ux(16.0), y + ux(3.0), 10.0, "ink", 0.7 * aa)
+    bind y = y + tsize(14.0) + ux(16.0)
+    bind used = draw_coremap(ux(30.0), y, wdt - ux(60.0), ux(560.0), st_get("in_mx", 0.0 - 1.0), st_get("in_my", 0.0 - 1.0), st_get("in_click", 0.0), aa)
+    bind y = y + used + ux(28.0)
+    bind load = sel_load(sel)
+    bind what = "ALL " + fmtint(n) + " LOGICAL CPUS"
+    if sel >= 0.0 { bind what = "CPU " + fmtint(sel) + " OF " + fmtint(n) }
+    bind y = m_info(y, "SHOWING", what, "ctl", aa)
+    bind y = m_info(y, "LOAD", fmtopt(load, " PCT"), "ctl", aa)
+    bind tline = nodata()
+    if sel >= 0.0 {
+        bind ct = st_get("s_ctemp" + num_str(sel), 0.0 - 1.0)
+        if ct > 0.0 { bind tline = fmtint(ct) + " C" }
+    } else {
+        bind bt = st_get("s_board_temp", 0.0 - 1.0)
+        if bt > 0.0 { bind tline = fmtint(bt) + " C" }
+    }
+    bind y = m_info(y, "CLOCK", clock_text(sel), "ctl", aa)
+    bind y = m_info(y, "TEMP", tline, "ctl", aa)
+    bind y = m_info(y, "PROCS", fmtopt(st_get("s_procs", 0.0 - 1.0), ""), "ctl", aa)
+    bind y = m_info(y, "THREADS", fmtopt(st_get("s_threads", 0.0 - 1.0), ""), "ctl", aa)
+    bind y = m_info(y, "CSWITCH", fmtcount(st_get("s_cswitch", 0.0)) + " PER S", "ctl", aa)
+    bind hname = "cpu"
+    bind cap = "CPU LOAD . ALL CORES . NOW " + fmtopt(st_get("s_cpu_total", 0.0 - 1.0), " PCT")
+    if sel >= 0.0 {
+        bind hname = "core" + num_str(sel)
+        bind cap = "CPU " + fmtint(sel) + " LOAD . NOW " + fmtopt(load, " PCT")
+    }
+    return m_hist(y + ux(16.0), wdt, hname, "ctl", 100.0, cap, aa)
+}
+
+fn m_gpu(wdt, y0, t, dt, aa) {
+    bind r = ux(230.0)
+    bind y = y0 + ux(20.0)
+    draw_gpu(wdt * 0.5, y + r, r, t, dt, aa)
+    bind y = y + r * 2.0 + ux(96.0)
+    bind x = ux(30.0)
+    bind w = wdt - ux(60.0)
+    if gpu_count() > 1.0 {
+        word("ADAPTERS", x, y, 14.0, "lit", aa)
+        bind lh = draw_gpulist(x, y + tsize(14.0) + ux(12.0), w, st_get("in_mx", 0.0 - 1.0), st_get("in_my", 0.0 - 1.0), st_get("in_click", 0.0), aa)
+        bind y = y + tsize(14.0) + ux(12.0) + lh + ux(28.0)
+    }
+    bind vu = st_get("s_gpu_mem_used", 0.0 - 1.0)
+    bind vt = st_get("s_gpu_mem_total", 0.0 - 1.0)
+    bind cols = 10.0
+    bind rows = 4.0
+    bind cell = floor(w / cols)
+    bind c = pcol("lit")
+    word("VRAM FIELD", x, y, 14.0, "lit", aa)
+    bind fy = snapx(y + tsize(14.0) + ux(14.0))
+    bind used = 0.0
+    if vu > 0.0 {
+        if vt > 0.0 { bind used = round(clampf(vu / vt, 0.0, 1.0) * cols * rows) }
+    }
+    bind rr = 0.0
+    while rr < rows {
+        bind cc = 0.0
+        while cc < cols {
+            bind idx = rr * cols + cc
+            bind cx0 = snapx(x) + cc * cell
+            bind cy0 = fy + rr * cell
+            if idx < used {
+                px_outline(cx0 + 1.0, cy0 + 1.0, cell - 2.0, cell - 2.0, c, 0.45 * aa)
+                px_hatch(cx0 + 3.0, cy0 + 3.0, cell - 6.0, cell - 6.0, c, 45.0, cell * 0.22, 0.55 * aa)
+                px_hatch(cx0 + 3.0, cy0 + 3.0, cell - 6.0, cell - 6.0, c, 315.0, cell * 0.22, 0.55 * aa)
+            } else {
+                px_outline(cx0 + 1.0, cy0 + 1.0, cell - 2.0, cell - 2.0, pcol("ink"), 0.2 * aa)
+            }
+            bind cc = cc + 1.0
+        }
+        bind rr = rr + 1.0
+    }
+    bind y = fy + rows * cell + ux(16.0)
+    if vu < 0.0 {
+        stext("USE NOT REPORTED BY THIS DRIVER", x, y, 11.0, "ink", 0.65 * aa)
+        bind y = y + tsize(22.0)
+    }
+    bind sg = gpu_sel()
+    bind cardname = sanitize(gpu_field(sg, 0), 30)
+    if len(cardname) < 1 { bind cardname = nodata() }
+    bind y = m_info(y, "CARD", cardname, "lit", aa)
+    bind y = m_info(y, "VRAM", vram_text(), "lit", aa)
+    bind lnk = sanitize(gpu_field(sg, 2), 30)
+    if len(lnk) < 1 { bind lnk = nodata() }
+    bind y = m_info(y, "PCIE", lnk, "lit", aa)
+    bind y = m_info(y, "HEAT", fmtopt(st_get("s_gpu_temp", 0.0 - 1.0), " C"), "lit", aa)
+    bind y = m_info(y, "FAN", fmtopt(st_get("s_gpu_fan", 0.0 - 1.0), " PCT"), "lit", aa)
+    bind y = m_info(y, "POWER", fmtopt1(st_get("s_gpu_power", 0.0 - 1.0), " W"), "lit", aa)
+    return m_hist(y + ux(16.0), wdt, "gpu", "lit", 100.0, "GPU LOAD . NOW " + fmtopt(st_get("s_gpu_load", 0.0 - 1.0), " PCT"), aa)
+}
+
+fn m_mem(wdt, y0, t, dt, aa) {
+    bind y = y0 + ux(36.0)
+    draw_memgrid(ux(40.0), y, 16.0, 8.0, ux(36.0), t, aa)
+    bind y = y + uxs(36.0) * 8.0 + ux(80.0)
+    bind mt = st_get("s_mem_total", 1.0)
+    bind mu = st_get("s_mem_used", 0.0)
+    bind y = m_info(y, "USED", fmt1(mu / 1024.0) + "G . " + fmtint(mu / mt * 100.0) + " PCT", "bind", aa)
+    bind y = m_info(y, "FREE", fmt1((mt - mu) / 1024.0) + "G", "bind", aa)
+    bind y = m_info(y, "COMMIT", fmtopt1(st_get("s_mem_commit", 0.0 - 1024.0) / 1024.0, "G"), "bind", aa)
+    bind y = m_info(y, "CACHE", fmtopt1(st_get("s_mem_cache", 0.0 - 1024.0) / 1024.0, "G"), "bind", aa)
+    bind flt = st_get("s_mem_faults", 0.0 - 1.0)
+    bind flts = nodata()
+    if flt >= 0.0 { bind flts = fmtcount(flt) + " PER S" }
+    bind y = m_info(y, "FAULTS", flts, "bind", aa)
+    bind r = ux(180.0)
+    bind y = y + ux(24.0)
+    logdial(wdt * 0.5, y + r, r, "bind", "PAGE FAULTS . ", st_get("s_mem_faults", 0.0), "flt", 1.0, t, dt, aa)
+    return m_hist(y + r * 2.0 + ux(36.0), wdt, "mem", "bind", 100.0, "MEMORY IN USE", aa)
+}
+
+fn m_disk(wdt, y0, t, dt, aa) {
+    bind r = ux(145.0)
+    bind y = y0 + ux(20.0)
+    logdial(wdt * 0.27, y + r, r, "bind", "READ BYTES . ", st_get("s_disk_read", 0.0), "rdd", 1.0, t, dt, aa)
+    wordc("READ", wdt * 0.27, y + r * 2.0 + ux(12.0), 15.0, "bind", aa)
+    logdial(wdt * 0.73, y + r, r, "bind", "WRITE BYTES . ", st_get("s_disk_write", 0.0), "wrr", 0.0 - 1.0, t, dt, aa)
+    wordc("WRITE", wdt * 0.73, y + r * 2.0 + ux(12.0), 15.0, "bind", aa)
+    bind y = y + r * 2.0 + ux(64.0)
+    bind y = m_info(y, "TOTAL R", fmtbytes(st_get("tot_rd", 0.0)) + " THIS SESSION", "bind", aa)
+    bind y = m_info(y, "TOTAL W", fmtbytes(st_get("tot_wr", 0.0)) + " THIS SESSION", "bind", aa)
+    bind y = m_info(y, "BUSY", fmtopt(st_get("s_disk_busy", 0.0 - 1.0), " PCT"), "bind", aa)
+    bind c = pcol("bind")
+    bind x = ux(30.0)
+    bind y = y + ux(16.0)
+    word("VOLUMES", x, y, 14.0, "bind", aa)
+    bind y = y + tsize(14.0) + ux(18.0)
+    bind nv = st_get("s_drv_n", 0.0)
+    if nv > 8.0 { bind nv = 8.0 }
+    bind i = 0.0
+    while i < nv {
+        bind parts = str_split(st_get("s_drv" + num_str(i), ""), "|")
+        if len(parts) >= 3 {
+            bind totg = to_number(list_get(parts, 1))
+            bind freg = to_number(list_get(parts, 2))
+            bind usedfrac = 0.0
+            if totg > 0.0 { bind usedfrac = (totg - freg) / totg }
+            tile(list_get(parts, 0), x, y - ux(3.0), 15.0, "bind", aa)
+            bind bx = snapx(x + tsize(26.0))
+            bind bw = snapx(ux(240.0))
+            bind bh = uxs(20.0)
+            px_outline(bx, snapx(y), bw, bh, c, 0.55 * aa)
+            if usedfrac > 0.02 {
+                px_hatch(bx + 2.0, snapx(y) + 2.0, (bw - 4.0) * usedfrac, bh - 4.0, c, 45.0, ux(3.4), 0.7 * aa)
+                px_hatch(bx + 2.0, snapx(y) + 2.0, (bw - 4.0) * usedfrac, bh - 4.0, c, 315.0, ux(3.4), 0.7 * aa)
+            }
+            stext(fmtint(freg) + "G FREE OF " + fmtint(totg) + "G", bx + bw + ux(12.0), y + ux(1.0), 10.0, "bind", 0.85 * aa)
+            bind y = y + tsize(30.0)
+        }
+        bind i = i + 1.0
+    }
+    bind y = y + ux(12.0)
+    word("SPINDLES", x, y, 14.0, "bind", aa)
+    bind y = y + tsize(14.0) + ux(18.0)
+    bind nd = st_get("s_dsk_n", 0.0)
+    if nd > 8.0 { bind nd = 8.0 }
+    bind i = 0.0
+    while i < nd {
+        bind parts = str_split(st_get("s_dsk" + num_str(i), ""), "|")
+        if len(parts) >= 4 {
+            bind dr = ux(34.0)
+            bind dbz = to_number(list_get(parts, 3))
+            dialbezel(x + dr, y + dr, dr, "bind", 0.9 * aa)
+            hand(x + dr, y + dr, dr * 0.62, dbz / 100.0 * 6.2831853, 3.0, "bind", 0.9 * aa)
+            stext(sanitize(list_get(parts, 0), 20), x + dr * 2.0 + ux(18.0), y + ux(6.0), 12.0, "bind", aa)
+            stext("R " + fmtbytes(to_number(list_get(parts, 1))) + " . W " + fmtbytes(to_number(list_get(parts, 2))) + " . BUSY " + fmtint(dbz), x + dr * 2.0 + ux(18.0), y + ux(38.0), 11.0, "bind", 0.8 * aa)
+            bind y = y + dr * 2.0 + ux(18.0)
+        }
+        bind i = i + 1.0
+    }
+    if nd < 1.0 {
+        stext("NO PER-DISK COUNTERS HERE", x, y, 11.0, "ink", 0.65 * aa)
+        bind y = y + tsize(24.0)
+    }
+    bind y = m_hist(y + ux(16.0), wdt, "rd", "bind", 9.0, "READ . LOG SCALE", aa)
+    return m_hist(y, wdt, "wr", "bind", 9.0, "WRITE . LOG SCALE", aa)
+}
+
+fn m_net(wdt, y0, t, dt, aa) {
+    bind r = ux(145.0)
+    bind y = y0 + ux(20.0)
+    logdial(wdt * 0.27, y + r, r, "call", "RECEIVING . ", st_get("s_net_rx", 0.0), "rxx", 1.0, t, dt, aa)
+    wordc("RX IN", wdt * 0.27, y + r * 2.0 + ux(12.0), 15.0, "call", aa)
+    logdial(wdt * 0.73, y + r, r, "call", "SENDING . ", st_get("s_net_tx", 0.0), "txx", 0.0 - 1.0, t, dt, aa)
+    wordc("TX OUT", wdt * 0.73, y + r * 2.0 + ux(12.0), 15.0, "call", aa)
+    bind y = y + r * 2.0 + ux(76.0)
+    bind y = m_info(y, "SESSION RX", fmtbytes(st_get("tot_rx", 0.0)), "call", aa)
+    bind y = m_info(y, "SESSION TX", fmtbytes(st_get("tot_tx", 0.0)), "call", aa)
+    bind y = m_info(y, "RATE RX", fmtbytes(st_get("s_net_rx", 0.0)) + " PER S", "call", aa)
+    bind y = m_info(y, "RATE TX", fmtbytes(st_get("s_net_tx", 0.0)) + " PER S", "call", aa)
+    bind y = m_hist(y + ux(24.0), wdt, "rx", "call", 9.0, "RECEIVED . LOG SCALE", aa)
+    return m_hist(y, wdt, "tx", "call", 9.0, "SENT . LOG SCALE", aa)
+}
+
+fn m_board(wdt, y0, t, dt, aa) {
+    bind y = y0 + ux(24.0)
+    framebox(ux(24.0), y, wdt - ux(48.0), ux(590.0), "MAINBOARD", "ink", 0.8 * aa)
+    draw_board(wdt * 0.5, y + ux(285.0), ux(225.0), t, dt, aa)
+    bind y = y + ux(618.0)
+    draw_legend(ux(30.0), y, aa)
+    bind y = y + ux(52.0)
+    bind y = m_info(y, "HOST", sanitize(st_get("i_host", ""), 20), "asm", aa)
+    bind y = m_info(y, "BOARD", sanitize(last_tokens(st_get("i_board", ""), 4), 30), "asm", aa)
+    bind y = m_info(y, "BIOS", sanitize(st_get("i_bios", ""), 16), "asm", aa)
+    bind y = m_info(y, "OS", sanitize(last_tokens(st_get("i_os", ""), 4), 30), "asm", aa)
+    bind y = m_info(y, "CPU", sanitize(last_tokens(st_get("i_cpu_name", ""), 3), 30), "asm", aa)
+    bind y = m_info(y, "GPU", sanitize(last_tokens(st_get("i_gpu_name", ""), 3), 30), "asm", aa)
+    bind y = m_info(y, "UP", fmtup(st_get("s_uptime", 0.0)), "asm", aa)
+    bind btemp = st_get("s_board_temp", 0.0)
+    if btemp > 0.0 { bind y = m_info(y, "TEMP", fmt1(btemp) + " C", "asm", aa) }
+    return m_hist(y + ux(16.0), wdt, "cs", "asm", 6.0, "CONTEXT SWITCHES . " + fmtcount(st_get("s_cswitch", 0.0)) + " PER S", aa)
+}
+
+fn m_proc(wdt, y0, t, dt, aa) {
+    bind y = y0 + ux(36.0)
+    draw_drum(wdt * 0.5, y, ux(300.0), 6.0, 17.0, t, aa)
+    bind y = y + (tsize(17.0) + ux(8.0)) * 6.0 + ux(72.0)
+    bind x = ux(30.0)
+    bind xr = wdt - ux(30.0)
+    bind bx = x + ux(250.0)
+    bind bwid = ux(150.0)
+    stext("NAME", x, y, 11.0, "ink", 0.7 * aa)
+    stext("CPU", bx, y, 11.0, "ink", 0.7 * aa)
+    stextr("MEM", xr, y, 11.0, "ink", 0.7 * aa)
+    bind y = y + tsize(22.0)
+    bind c = pcol("fn")
+    bind nproc = st_get("s_proc_n", 0.0)
+    if nproc > 8.0 { bind nproc = 8.0 }
+    bind i = 0.0
+    while i < nproc {
+        bind parts = str_split(st_get("s_proc" + num_str(i), ""), "|")
+        if len(parts) >= 3 {
+            stext(sanitize(list_get(parts, 0), 16.0), x, y, 12.0, "fn", aa)
+            bind pcpu = to_number(list_get(parts, 1))
+            bind bh = uxs(18.0)
+            px_outline(snapx(bx), snapx(y), snapx(bwid), bh, c, 0.45 * aa)
+            px_hatch(snapx(bx) + 2.0, snapx(y) + 2.0, clampf(pcpu / 25.0, 0.04, 1.0) * (bwid - 4.0), bh - 4.0, c, 45.0, ux(4.0), 0.7 * aa)
+            stext(fmt1(pcpu), bx + bwid + ux(12.0), y, 12.0, "fn", 0.9 * aa)
+            stextr(fmtbytes(to_number(list_get(parts, 2)) * 1048576.0), xr, y, 12.0, "fn", 0.9 * aa)
+            bind y = y + tsize(28.0)
+        }
+        bind i = i + 1.0
+    }
+    bind y = y + ux(16.0)
+    bind y = m_info(y, "PROCS", fmtint(st_get("s_procs", 0.0)), "fn", aa)
+    return m_info(y, "THREADS", fmtint(st_get("s_threads", 0.0)), "fn", aa)
+}
+
+fn m_audio(wdt, y0, t, dt, aa) {
+    bind micstate = st_get("s_aud_mic", 0.0)
+    if st_get("p_mic", 1.0) < 1.0 { bind micstate = 0.0 }
+    if st_get("p_mic", 1.0) >= 1.0 {
+        if micstate == 0.0 { bind micstate = 1.0 }
+    }
+    bind r = ux(150.0)
+    bind y = y0 + ux(20.0)
+    vudial(wdt * 0.27, y + r, r, "lit", "OUTPUT . ", st_get("s_aud_out", 0.0), "aout", 1.0, t, dt, aa)
+    wordc("OUT", wdt * 0.27, y + r * 2.0 + ux(12.0), 15.0, "lit", aa)
+    vudial(wdt * 0.73, y + r, r, "lit", "INPUT . ", st_get("s_aud_in", 0.0), "ain", micstate, t, dt, aa)
+    wordc("MIC", wdt * 0.73, y + r * 2.0 + ux(12.0), 15.0, "lit", aa)
+    bind y = y + r * 2.0 + ux(52.0)
+    stextc("SPEAKERS . DB", wdt * 0.27, y, 10.0, "lit", 0.7 * aa)
+    stextc("LEVEL ONLY", wdt * 0.73, y, 10.0, "lit", 0.7 * aa)
+    bind x = ux(30.0)
+    bind xr = wdt - ux(16.0)
+    bind pp = tsize(24.0)
+    bind y = y + ux(48.0)
+    word("VOICES", x, y, 14.0, "lit", aa)
+    bind y = y + tsize(14.0) + ux(18.0)
+    voicebar(x, y, "CPU HUM", st_get("ta_0", 0.0), st_get("bl_tick", 0.0 - 9.0), t, xr, aa)
+    voicebar(x, y + pp, "MEM DRONE", st_get("ta_1", 0.0), 0.0 - 9.0, t, xr, aa)
+    voicebar(x, y + pp * 2.0, "GPU WHINE", st_get("ta_2", 0.0), 0.0 - 9.0, t, xr, aa)
+    voicebar(x, y + pp * 3.0, "NET AIR", st_get("ta_3", 0.0), st_get("bl_rx", 0.0 - 9.0), t, xr, aa)
+    voicebar(x, y + pp * 4.0, "BOARD DRONE", st_get("ta_4", 0.0), 0.0 - 9.0, t, xr, aa)
+    voicebar(x, y + pp * 5.0, "DISK SCRATCH", 0.0, st_get("bl_rd", 0.0 - 9.0), t, xr, aa)
+    voicebar(x, y + pp * 6.0, "TX WOOSH", 0.0, st_get("bl_tx", 0.0 - 9.0), t, xr, aa)
+    voicebar(x, y + pp * 7.0, "PROC DING", 0.0, st_get("bl_ding", 0.0 - 9.0), t, xr, aa)
+    bind y = y + pp * 8.0 + ux(14.0)
+    bind y = m_info(y, "SYS VOL", fmtint(st_get("s_aud_vol", 0.0)) + " PCT", "lit", aa)
+    bind y = m_info(y, "APP VOL", fmtint(st_get("p_vol", 2.0)) + " OF 4", "lit", aa)
+    bind y = y + ux(20.0)
+    word("DEVICES", x, y, 14.0, "lit", aa)
+    bind y = y + tsize(14.0) + ux(18.0)
+    bind ndn = to_number(st_get("i_snd_n", "0"))
+    if ndn > 8.0 { bind ndn = 8.0 }
+    bind i = 0.0
+    while i < ndn {
+        stext(sanitize(st_get("i_snd" + num_str(i), ""), 44), x, y, 11.0, "ink", 0.8 * aa)
+        bind y = y + tsize(20.0)
+        bind i = i + 1.0
+    }
+    return m_hist(y + ux(20.0), wdt, "aout", "lit", 100.0, "OUTPUT PEAK", aa)
+}
+
+# ---------- one narrow frame ----------
+fn m_frame(wdt, hgt, t, dt, aa) {
+    bind k = clampf(wdt / 680.0, 0.5, 1.4)
+    st_set("uscale", k)
+    st_set("tscale", 1.4 * k)
+    bind scroll = m_input(dt)
+    bind mx = st_get("in_mx", 0.0 - 1.0)
+    bind my = st_get("in_my", 0.0 - 1.0)
+    bind clicked = st_get("in_click", 0.0)
+    bind top = m_head_h()
+    bind bot = hgt - m_nav_h()
+    # nothing under the header or the tab bar can be tapped
+    if my < top { st_set("in_click", 0.0) }
+    if my > bot { st_set("in_click", 0.0) }
+    bind tab = st_get("tab", 0.0)
+    bind key = "mscr_" + num_str(tab)
+    bind y0 = top - scroll
+    bind end = y0
+    if st_get("m_setup", 0.0) > 0.5 {
+        bind key = "mscr_setup"
+        bind end = m_setup_page(wdt, y0, aa)
+    } else {
+        if tab == 0.0 { bind end = m_overview(wdt, y0, t, dt, aa) }
+        if tab == 1.0 { bind end = m_cpu(wdt, y0, t, dt, aa) }
+        if tab == 2.0 { bind end = m_gpu(wdt, y0, t, dt, aa) }
+        if tab == 3.0 { bind end = m_mem(wdt, y0, t, dt, aa) }
+        if tab == 4.0 { bind end = m_disk(wdt, y0, t, dt, aa) }
+        if tab == 5.0 { bind end = m_net(wdt, y0, t, dt, aa) }
+        if tab == 6.0 { bind end = m_board(wdt, y0, t, dt, aa) }
+        if tab == 7.0 { bind end = m_proc(wdt, y0, t, dt, aa) }
+        if tab == 8.0 { bind end = m_audio(wdt, y0, t, dt, aa) }
+    }
+    bind maxs = (end - y0) - (bot - top)
+    if maxs < 0.0 { bind maxs = 0.0 }
+    st_set(key + "_max", maxs)
+    # a thin thumb while there is more to see
+    if maxs > 0.0 {
+        bind vh = bot - top
+        bind th = vh * vh / (vh + maxs)
+        px_rect(snapx(wdt - ux(6.0)), snapx(top + (vh - th) * scroll / maxs), uxs(4.0), snapx(th), pcol("ink"), 0.7 * aa)
+    }
+    m_header(wdt, aa)
+    m_navbar(wdt, hgt, mx, my, clicked, aa)
+    return 0
+}

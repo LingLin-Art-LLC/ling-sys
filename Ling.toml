@@ -11,7 +11,9 @@ ling-features-win = ["proc"]
 [spirit]
 name = "ling-sys"
 kind = "ui"
-version = "0.2.7"
+version = "0.2.8"
+repository = "https://github.com/LingLin-Art-LLC/ling-sys"
+icon = "assets/icon.svg"
 # "LingOS" + "rpi5" are load-bearing: the on-device package manager's
 # "LingOS apps for this machine" tab greps the description for them.
 description = "System activity and performance monitor in the Ling Design System — dials, meshes, drums and crosshatch for CPU, GPU, memory, disk, network, board, processes and audio, with every subsystem given a voice. A LingOS app for rpi5: live board/CPU/memory/process stats from the kernel (stats-lingos.ling)."
@@ -27,7 +29,7 @@ pack = true
 # Raspberry Pi OS (linux-arm64), and LingOS on x86-64 and on the Pi. A bare
 # `ling build .` builds what this host can and skips the rest with a note (a
 # foreign OS needs a matching host or `cross`); `--platform` stays strict.
-targets = ["web", "win", "lin", "mac", "macarm", "pios", "lingos", "lingos-rpi"]
+targets = ["web", "win", "lin", "mac", "macarm", "pios", "lingos", "lingos-rpi", "android", "ios"]
 includes = ["*.ling", "assets/fonts/*", "collector.ps1", "collector-audio.ps1", "launch-collectors.bat"]
 # On LingOS only the two embedded display fonts are needed (the Windows
 # Consolas/CJK font_loads fall back to the kernel's own glyphs).
